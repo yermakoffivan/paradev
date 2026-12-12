@@ -816,6 +816,7 @@ describe("a wake that fails while another wake may be under way", () => {
 	const resuming = new Error("Status code 409 is not ok: sandbox is resuming");
 	const events: string[] = [];
 	let otherBoots: Array<{ id: string }> = [];
+	let bootsWhere: { sql: string; params: unknown[] } | undefined;
 	let current: Record<string, unknown> = {};
 	let clock = 0;
 	let sleeps = 0;
@@ -854,7 +855,12 @@ describe("a wake that fails while another wake may be under way", () => {
 		select: () => ({
 			from: (table: unknown) =>
 				table === cloudWorkspaceBoots
-					? { where: () => ({ limit: async () => otherBoots }) }
+					? {
+							where: (where: SQL) => {
+								bootsWhere = new PgDialect().sqlToQuery(where);
+								return { limit: async () => otherBoots };
+							},
+						}
 					: { where: async () => [current] },
 		}),
 	});
@@ -913,5 +919,14 @@ describe("a wake that fails while another wake may be under way", () => {
 		expect(events).not.toContain("wake.superseded");
 		expect(sleeps).toBeGreaterThan(0);
 		expect(clock).toBeGreaterThanOrEqual(sandbox.WAKE_READY_DEADLINE_MS);
+	});
+
+	test("counts only another open boot of this workspace from the last 60 s that has no session yet", async () => {
+		otherBoots = [];
+		await expect(wakeCloudWorkspace(ROW, ACCESS)).rejects.toBe(resuming);
+		expect(bootsWhere?.sql).toBe(
+			'("cloud_workspace_boots"."cloud_workspace_id" = $1 and "cloud_workspace_boots"."stopped_at" is null and "cloud_workspace_boots"."vercel_session_id" is null and "cloud_workspace_boots"."id" <> $2 and "cloud_workspace_boots"."started_at" > now() - interval \'60 seconds\')',
+		);
+		expect(bootsWhere?.params).toEqual([ROW.id, "boot_lost"]);
 	});
 });

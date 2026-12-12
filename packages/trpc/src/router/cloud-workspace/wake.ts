@@ -149,6 +149,7 @@ async function otherWakeUnderWay(
 			and(
 				eq(cloudWorkspaceBoots.cloudWorkspaceId, cloudWorkspaceId),
 				isNull(cloudWorkspaceBoots.stoppedAt),
+				isNull(cloudWorkspaceBoots.vercelSessionId),
 				ownBootId ? ne(cloudWorkspaceBoots.id, ownBootId) : undefined,
 				sql`${cloudWorkspaceBoots.startedAt} > now() - interval '60 seconds'`,
 			),
